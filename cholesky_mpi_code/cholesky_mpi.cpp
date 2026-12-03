@@ -390,8 +390,11 @@ static Result run_one(int n, int reps, int block, int rank, int size)
     int okflag = cholesky_mpi_factor(n, W.data(), block, rank, size,
                                     D, sbuf, rbuf, counts, displs, cnt, off) ? 1 : 0;
     int allok = 0;
-    MPI_Reduce(&okflag, &allok, 1, MPI_INT, MPI_MIN, 0, MPI_COMM_WORLD);
-    if (rank == 0 && allok != 1) {
+    // Every rank needs the verdict, not just rank 0: if only rank 0 returned
+    // early, the other ranks would enter the next size's collectives while
+    // rank 0 is already at its MPI_Bcast - a collective mismatch / hang.
+    MPI_Allreduce(&okflag, &allok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    if (allok != 1) {
         r.ok = false;
         return r;
     }
@@ -417,13 +420,15 @@ static Result run_one(int n, int reps, int block, int rank, int size)
         // Parallel time of this repetition = the slowest rank's time.
         double dt_max = 0.0;
         MPI_Reduce(&dt, &dt_max, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
-        MPI_Reduce(&okflag, &allok, 1, MPI_INT, MPI_MIN, 0, MPI_COMM_WORLD);
+        // Allreduce (not Reduce) so every rank sees a failed pivot and returns
+        // from run_one together; otherwise the next collective would mismatch.
+        MPI_Allreduce(&okflag, &allok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
 
+        if (allok != 1) {
+            r.ok = false;
+            return r;
+        }
         if (rank == 0) {
-            if (allok != 1) {
-                r.ok = false;
-                return r;
-            }
             t_sum += dt_max;
             if (rep == 0 || dt_max < t_best) t_best = dt_max;
         }

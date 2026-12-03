@@ -4,6 +4,7 @@
     <Platform Name="x86" />
   </Configurations>
   <Project Path="cholesky_decomposition_sequential_code/cholesky_decomposition_sequential_code.vcxproj" Id="e09a98c8-c08c-4519-bfa1-997e8cddb2c1" />
+  <Project Path="cholesky_mpi_code/cholesky_mpi.vcxproj" Id="7b3f2a91-4c6d-4e8f-9a2b-5c7d8e9f0a1b" />
   <Project Path="cholesky_openmp_code/cholesky_openmp.vcxproj" Id="3c1f7a52-8d24-4b6e-9a17-5f2c8b0d6e41" />
   <Project Path="cholesky_openmp_code/cholesky_openmp_column.vcxproj" Id="d341026a-6cd6-4a75-8611-e00b720c4ff6" />
 </Solution>
