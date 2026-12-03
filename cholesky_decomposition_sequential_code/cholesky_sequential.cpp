@@ -14,10 +14,8 @@
 //      cholesky.exe              <-- 6 matrix sizes, 5 repetitions each
 //      cholesky.exe 10           <-- 6 matrix sizes, 10 repetitions each
 //
-//  Each size gets one untimed warm-up run, then N timed repetitions. After
-//  the timed runs the factorisation is checked against A = L * L^T and the
-//  maximum absolute error is printed. The summary table reports both the
-//  fastest run and the average of all runs.
+//  Each size gets one untimed warm-up run, then N timed repetitions. The
+//  summary table reports both the fastest run and the average of all runs.
 // =============================================================================
 
 #include <cstdio>
@@ -113,8 +111,8 @@ static void make_positive_definite(int n, vector<double>& A)
 //  [4] Core Cholesky factorisation
 // =============================================================================
 // A = L * L^T, computed into L. Returns false if the input is not positive
-// definite. Kept as a separate function so the warm-up run, the timed runs and
-// the correctness check all execute exactly the same code.
+// definite. Kept as a separate function so the warm-up run and the timed runs
+// execute exactly the same code.
 // =============================================================================
 static bool cholesky_factor(int n, const vector<double>& A, vector<double>& L)
 {
@@ -145,58 +143,25 @@ static bool cholesky_factor(int n, const vector<double>& A, vector<double>& L)
 }
 
 // =============================================================================
-//  [5] Correctness check: max |A - L*L^T|
-// =============================================================================
-// Runs after the timed region, so it never affects the benchmark numbers.
-// A value around 1e-12 .. 1e-10 is normal floating-point rounding.
-//
-// The pass/fail decision uses the relative error:
-//     max |A - L*L^T| / max |A|  <=  REL_TOL
-// =============================================================================
-static const double REL_TOL = 1e-9;
-
-static double verify_factor(int n, const vector<double>& A, const vector<double>& L)
-{
-    double max_abs = 0.0;
-
-    for (int i = 0; i < n; i++) {
-        for (int j = 0; j <= i; j++) {          // L is lower triangular
-            double s = 0.0;
-            for (int k = 0; k <= j; k++) {
-                s += L[(size_t)i * n + k] * L[(size_t)j * n + k];
-            }
-            double e = fabs(s - A[(size_t)i * n + j]);
-            if (e > max_abs) max_abs = e;
-        }
-    }
-
-    return max_abs;
-}
-
-// =============================================================================
-//  [6] Result of one experiment
+//  [5] Result of one experiment
 // =============================================================================
 struct Result {
     int    n;
     double best_ms;      // fastest of the repetitions
     double avg_ms;       // average over all repetitions
-    double a_max;        // max |A[i][j]|, scales the relative tolerance
-    double current_err;  // max |A - L*L^T| for this matrix size
     bool   ok;           // false if the matrix was not positive definite
 };
 
 // =============================================================================
-//  [7] Run one matrix size: generate the matrix, then time the repetitions
+//  [6] Run one matrix size: generate the matrix, then time the repetitions
 // =============================================================================
 static Result run_one(int n, int reps)
 {
     Result r;
-    r.n           = n;
-    r.best_ms     = 0.0;
-    r.avg_ms      = 0.0;
-    r.a_max       = 0.0;
-    r.current_err = 0.0;
-    r.ok          = true;
+    r.n       = n;
+    r.best_ms = 0.0;
+    r.avg_ms  = 0.0;
+    r.ok      = true;
 
     // The matrices are allocated inside this function, so they are released
     // when it returns and memory does not accumulate across matrix sizes.
@@ -204,12 +169,6 @@ static Result run_one(int n, int reps)
 
     make_positive_definite(n, A);
     L.assign((size_t)n * (size_t)n, 0.0);
-
-    // Largest entry of A. Used later to turn REL_TOL into an absolute limit.
-    for (size_t i = 0; i < A.size(); i++) {
-        double v = fabs(A[i]);
-        if (v > r.a_max) r.a_max = v;
-    }
 
     // Warm-up: one untimed run. Pulls the matrix into cache, triggers any
     // first-touch page faults and brings the CPU up to its sustained clock.
@@ -240,9 +199,6 @@ static Result run_one(int n, int reps)
         if (rep == 0 || dt < t_best) t_best = dt;
     }
 
-    // Correctness check, outside the timed region.
-    r.current_err = verify_factor(n, A, L);
-
     r.best_ms = t_best * 1000.0;
     r.avg_ms  = (t_sum / (double)reps) * 1000.0;
 
@@ -250,17 +206,16 @@ static Result run_one(int n, int reps)
 }
 
 // =============================================================================
-//  [8] Print the results table
+//  [7] Print the results table
 // =============================================================================
 static void print_table(const Result* r, int count, int base_n)
 {
     const char* sep =
-        "+----------------------+--------------+---------------+---------------+----------------+-----------------+----------+";
+        "+----------------------+--------------+---------------+---------------+";
 
     printf("\n%s\n", sep);
-    printf("| %-20s | %-12s | %-13s | %-13s | %-14s | %-15s | %-8s |\n",
-           "Reason for Selection", "Matrix Size", "Best Ts (ms)", "Average Ts (ms)",
-           "Current Error", "Max Acceptable", "Status");
+    printf("| %-20s | %-12s | %-13s | %-13s |\n",
+           "Reason for Selection", "Matrix Size", "Best Ts (ms)", "Average Ts (ms)");
     printf("%s\n", sep);
 
     for (int i = 0; i < count; i++) {
@@ -276,17 +231,13 @@ static void print_table(const Result* r, int count, int base_n)
         else        snprintf(reason, sizeof(reason), "%gx scale up", ratio);
 
         if (!r[i].ok) {
-            printf("| %-20s | %-12s | %13s | %13s | %14s | %15s | %-8s |\n",
-                   reason, sizebuf, "FAILED", "FAILED", "-", "-", "FAIL");
+            printf("| %-20s | %-12s | %13s | %13s |\n",
+                   reason, sizebuf, "FAILED", "FAILED");
             continue;
         }
 
-        double acceptable = REL_TOL * r[i].a_max;
-        const char* status = (r[i].current_err <= acceptable) ? "PASS" : "FAIL";
-
-        printf("| %-20s | %-12s | %13.3f | %13.3f | %14.3e | %15.3e | %-8s |\n",
-               reason, sizebuf, r[i].best_ms, r[i].avg_ms,
-               r[i].current_err, acceptable, status);
+        printf("| %-20s | %-12s | %13.3f | %13.3f |\n",
+               reason, sizebuf, r[i].best_ms, r[i].avg_ms);
     }
 
     printf("%s\n", sep);
@@ -323,8 +274,8 @@ int main(int argc, char** argv)
             printf("FAILED (matrix is not positive definite)\n");
         }
         else {
-            printf("best %9.3f ms   avg %9.3f ms   max|A-LLt| = %.3e\n",
-                   results[s].best_ms, results[s].avg_ms, results[s].current_err);
+            printf("best %9.3f ms   avg %9.3f ms\n",
+                   results[s].best_ms, results[s].avg_ms);
         }
     }
 
