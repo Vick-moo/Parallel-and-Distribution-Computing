@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenMP Cholesky — execution visualiser</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --ink:#1f2933; --muted:#6b7280; --line:#e3e7eb;
+    --s1:#7e57c2; --s2:#26a69a; --s3:#ef5350; --done:#cfd8dc; --unused:#f2f4f6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 24px 64px}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:15px;margin:0 0 10px;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
+  .sub{color:var(--muted);margin:0 0 24px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:20px}
+  .row{display:flex;gap:24px;flex-wrap:wrap}
+  .col{flex:1 1 320px;min-width:300px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:12.5px;color:var(--muted)}
+  .key{display:flex;align-items:center;gap:7px}
+  .sw{width:14px;height:14px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.08)}
+  svg{display:block}
+  .controls{display:flex;align-items:center;gap:14px;margin-top:14px}
+  input[type=range]{flex:1;accent-color:#37474f}
+  button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer}
+  button:hover{background:#f1f3f5}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;background:#eef1f4;font-variant-numeric:tabular-nums;font-size:12.5px}
+  .mono{font-variant-numeric:tabular-nums}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .big{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+  .statline{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:6px}
+  .statline div span{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600}
+  .tick{font-size:11px;fill:#6b7280}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>OpenMP Cholesky — execution visualiser</h1>
+  <p class="sub">Traced from an instrumented build of <span class="mono">cholesky_openmp.cpp</span> — timing calls added, algorithm untouched · n = 2000 · B = 128 · 16 blocks · 8 threads · pad = 0</p>
+
+  <div class="card">
+    <h2>1 · What each thread touches, block by block</h2>
+    <div class="row">
+      <div class="col" style="flex:0 0 auto">
+        <svg id="grid" width="360" height="360" role="img" aria-label="Matrix block map"></svg>
+      </div>
+      <div class="col">
+        <div class="statline">
+          <div><span>Block</span><b class="big" id="blockLabel">0</b></div>
+          <div><span>Columns</span><b class="mono" id="colLabel">0–127</b></div>
+          <div><span>Stage 1</span><b class="mono" id="s1v">–</b></div>
+          <div><span>Stage 2</span><b class="mono" id="s2v">–</b></div>
+          <div><span>Stage 3</span><b class="mono" id="s3v">–</b></div>
+        </div>
+        <svg id="strip" width="330" height="252" role="img" aria-label="Row ownership strip"></svg>
+        <div class="legend" id="threadLegend"></div>
+        <p class="note" id="mapNote"></p>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="play">▶ Play</button>
+      <input type="range" id="slider" min="0" max="15" value="0" step="1">
+      <span class="pill" id="sliderLabel">block 0 / 15</span>
+    </div>
+    <div class="legend">
+      <span class="key"><i class="sw" style="background:var(--s1)"></i>stage 1 — factor diagonal block</span>
+      <span class="key"><i class="sw" style="background:var(--s2)"></i>stage 2 — solve panel below (TRSM)</span>
+      <span class="key"><i class="sw" style="background:var(--s3)"></i>stage 3 — update trailing submatrix</span>
+      <span class="key"><i class="sw" style="background:var(--done)"></i>already finished</span>
+      <span class="key"><i class="sw" style="background:var(--unused)"></i>upper triangle — never written</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Where the time goes, per block iteration</h2>
+    <svg id="gantt" width="1100" height="330" role="img" aria-label="Stage timeline per block"></svg>
+    <div class="legend">
+      <span class="key"><i class="sw" style="background:var(--s1)"></i>stage 1</span>
+      <span class="key"><i class="sw" style="background:var(--s2)"></i>stage 2</span>
+      <span class="key"><i class="sw" style="background:var(--s3)"></i>stage 3</span>
+      <span class="key">bar length = wall time of that block iteration</span>
+    </div>
+    <p class="note" id="ganttNote"></p>
+    <p class="note">Measured on a single-size run, so the random stream differs from the seven-size benchmark
+      used in the report; the absolute times and the error value therefore differ slightly, but the shape of
+      the execution is the same.</p>
+  </div>
+
+  <div class="card">
+    <h2>3 · Load balance inside the SPMD region (stage 3)</h2>
+    <div class="row">
+      <div class="col">
+        <svg id="balance" width="520" height="240" role="img" aria-label="Per-thread stage 3 time"></svg>
+      </div>
+      <div class="col">
+        <table id="threadTable"></table>
+      </div>
+    </div>
+    <p class="note">Stage 3 divides rows into block-cyclic chunks of eight. Because the work per row grows
+      with the row index, round-robin chunks give every thread a similar mix of cheap and expensive rows —
+      which is why the eight bars are nearly equal.</p>
+  </div>
+
+</div>
+
+<script>
+const STAGES  = [{"b":0,"kb":128,"s1":1.1819,"s2":2.9587,"s3":37.1048},{"b":1,"kb":128,"s1":1.3719,"s2":5.5964,"s3":66.7133},{"b":2,"kb":128,"s1":1.3489,"s2":2.3202,"s3":26.2848},{"b":3,"kb":128,"s1":1.6563,"s2":5.7282,"s3":55.8175},{"b":4,"kb":128,"s1":1.565,"s2":4.4747,"s3":22.5578},{"b":5,"kb":128,"s1":1.3213,"s2":3.8025,"s3":19.8343},{"b":6,"kb":128,"s1":1.2277,"s2":1.5758,"s3":13.9303},{"b":7,"kb":128,"s1":1.2132,"s2":1.3141,"s3":12.0235},{"b":8,"kb":128,"s1":1.3381,"s2":1.872,"s3":8.5339},{"b":9,"kb":128,"s1":1.2366,"s2":1.2018,"s3":6.5155},{"b":10,"kb":128,"s1":1.305,"s2":2.479,"s3":8.12},{"b":11,"kb":128,"s1":1.4464,"s2":2.2576,"s3":3.3336},{"b":12,"kb":128,"s1":1.518,"s2":0.5359,"s3":1.5263},{"b":13,"kb":128,"s1":1.3093,"s2":0.5531,"s3":0.5396},{"b":14,"kb":128,"s1":1.392,"s2":0.2582,"s3":0.1087},{"b":15,"kb":80,"s1":0.3845,"s2":0.0071,"s3":0.0001}];
+const THREADS = [{"b":0,"t":0,"rows":240,"ms":37.1029},{"b":0,"t":1,"rows":240,"ms":35.9852},{"b":0,"t":2,"rows":232,"ms":34.0144},{"b":0,"t":3,"rows":232,"ms":33.4171},{"b":0,"t":4,"rows":232,"ms":33.7199},{"b":0,"t":5,"rows":232,"ms":34.3347},{"b":0,"t":6,"rows":232,"ms":34.548},{"b":0,"t":7,"rows":232,"ms":35.981},{"b":1,"t":0,"rows":224,"ms":37.0368},{"b":1,"t":1,"rows":224,"ms":31.4942},{"b":1,"t":2,"rows":216,"ms":32.284},{"b":1,"t":3,"rows":216,"ms":29.9836},{"b":1,"t":4,"rows":216,"ms":30.2601},{"b":1,"t":5,"rows":216,"ms":31.682},{"b":1,"t":6,"rows":216,"ms":40.0204},{"b":1,"t":7,"rows":216,"ms":34.1694},{"b":2,"t":0,"rows":208,"ms":25.6901},{"b":2,"t":1,"rows":208,"ms":26.2359},{"b":2,"t":2,"rows":200,"ms":23.7589},{"b":2,"t":3,"rows":200,"ms":25.2541},{"b":2,"t":4,"rows":200,"ms":24.0124},{"b":2,"t":5,"rows":200,"ms":24.3773},{"b":2,"t":6,"rows":200,"ms":26.2609},{"b":2,"t":7,"rows":200,"ms":25.4392},{"b":3,"t":0,"rows":192,"ms":44.4587},{"b":3,"t":1,"rows":192,"ms":27.7898},{"b":3,"t":2,"rows":184,"ms":38.664},{"b":3,"t":3,"rows":184,"ms":31.4847},{"b":3,"t":4,"rows":184,"ms":26.3624},{"b":3,"t":5,"rows":184,"ms":30.1569},{"b":3,"t":6,"rows":184,"ms":33.5064},{"b":3,"t":7,"rows":184,"ms":33.9958},{"b":4,"t":0,"rows":176,"ms":20.6887},{"b":4,"t":1,"rows":176,"ms":22.0146},{"b":4,"t":2,"rows":168,"ms":22.5502},{"b":4,"t":3,"rows":168,"ms":19.5578},{"b":4,"t":4,"rows":168,"ms":18.8294},{"b":4,"t":5,"rows":168,"ms":19.0324},{"b":4,"t":6,"rows":168,"ms":21.3749},{"b":4,"t":7,"rows":168,"ms":19.7373},{"b":5,"t":0,"rows":160,"ms":19.8317},{"b":5,"t":1,"rows":160,"ms":17.0899},{"b":5,"t":2,"rows":152,"ms":14.9138},{"b":5,"t":3,"rows":152,"ms":14.9268},{"b":5,"t":4,"rows":152,"ms":14.6397},{"b":5,"t":5,"rows":152,"ms":15.3635},{"b":5,"t":6,"rows":152,"ms":15.0122},{"b":5,"t":7,"rows":152,"ms":16.9343},{"b":6,"t":0,"rows":144,"ms":13.1442},{"b":6,"t":1,"rows":144,"ms":12.5548},{"b":6,"t":2,"rows":136,"ms":11.2571},{"b":6,"t":3,"rows":136,"ms":12.8664},{"b":6,"t":4,"rows":136,"ms":11.518},{"b":6,"t":5,"rows":136,"ms":11.9264},{"b":6,"t":6,"rows":136,"ms":12.8239},{"b":6,"t":7,"rows":136,"ms":13.9272},{"b":7,"t":0,"rows":128,"ms":10.6882},{"b":7,"t":1,"rows":128,"ms":9.6156},{"b":7,"t":2,"rows":120,"ms":9.4615},{"b":7,"t":3,"rows":120,"ms":8.7195},{"b":7,"t":4,"rows":120,"ms":9.7309},{"b":7,"t":5,"rows":120,"ms":12.0205},{"b":7,"t":6,"rows":120,"ms":10.7627},{"b":7,"t":7,"rows":120,"ms":11.285},{"b":8,"t":0,"rows":112,"ms":7.6749},{"b":8,"t":1,"rows":112,"ms":7.255},{"b":8,"t":2,"rows":104,"ms":6.4964},{"b":8,"t":3,"rows":104,"ms":6.534},{"b":8,"t":4,"rows":104,"ms":6.48},{"b":8,"t":5,"rows":104,"ms":7.9236},{"b":8,"t":6,"rows":104,"ms":7.3848},{"b":8,"t":7,"rows":104,"ms":8.53},{"b":9,"t":0,"rows":96,"ms":6.5136},{"b":9,"t":1,"rows":96,"ms":5.465},{"b":9,"t":2,"rows":88,"ms":4.3435},{"b":9,"t":3,"rows":88,"ms":4.4307},{"b":9,"t":4,"rows":88,"ms":4.8585},{"b":9,"t":5,"rows":88,"ms":4.6801},{"b":9,"t":6,"rows":88,"ms":5.8633},{"b":9,"t":7,"rows":88,"ms":4.9333},{"b":10,"t":0,"rows":80,"ms":8.1172},{"b":10,"t":1,"rows":80,"ms":3.7476},{"b":10,"t":2,"rows":72,"ms":3.075},{"b":10,"t":3,"rows":72,"ms":5.4902},{"b":10,"t":4,"rows":72,"ms":3.5621},{"b":10,"t":5,"rows":72,"ms":4.6015},{"b":10,"t":6,"rows":72,"ms":3.833},{"b":10,"t":7,"rows":72,"ms":4.5461},{"b":11,"t":0,"rows":64,"ms":2.3038},{"b":11,"t":1,"rows":64,"ms":2.5634},{"b":11,"t":2,"rows":56,"ms":2.4683},{"b":11,"t":3,"rows":56,"ms":1.7975},{"b":11,"t":4,"rows":56,"ms":1.8484},{"b":11,"t":5,"rows":56,"ms":1.9863},{"b":11,"t":6,"rows":56,"ms":2.8913},{"b":11,"t":7,"rows":56,"ms":2.1342},{"b":12,"t":0,"rows":48,"ms":1.1864},{"b":12,"t":1,"rows":48,"ms":1.5233},{"b":12,"t":2,"rows":40,"ms":1.4314},{"b":12,"t":3,"rows":40,"ms":1.5041},{"b":12,"t":4,"rows":40,"ms":0.954},{"b":12,"t":5,"rows":40,"ms":0.995},{"b":12,"t":6,"rows":40,"ms":1.0427},{"b":12,"t":7,"rows":40,"ms":1.088},{"b":13,"t":0,"rows":32,"ms":0.5382},{"b":13,"t":1,"rows":32,"ms":0.5261},{"b":13,"t":2,"rows":24,"ms":0.2764},{"b":13,"t":3,"rows":24,"ms":0.3032},{"b":13,"t":4,"rows":24,"ms":0.3393},{"b":13,"t":5,"rows":24,"ms":0.3606},{"b":13,"t":6,"rows":24,"ms":0.423},{"b":13,"t":7,"rows":24,"ms":0.435},{"b":14,"t":0,"rows":16,"ms":0.0869},{"b":14,"t":1,"rows":16,"ms":0.1075},{"b":14,"t":2,"rows":8,"ms":0.022},{"b":14,"t":3,"rows":8,"ms":0.034},{"b":14,"t":4,"rows":8,"ms":0.0468},{"b":14,"t":5,"rows":8,"ms":0.0495},{"b":14,"t":6,"rows":8,"ms":0.0576},{"b":14,"t":7,"rows":8,"ms":0.0664},{"b":15,"t":0,"rows":0,"ms":0},{"b":15,"t":1,"rows":0,"ms":0},{"b":15,"t":2,"rows":0,"ms":0},{"b":15,"t":3,"rows":0,"ms":0},{"b":15,"t":4,"rows":0,"ms":0},{"b":15,"t":5,"rows":0,"ms":0},{"b":15,"t":6,"rows":0,"ms":0},{"b":15,"t":7,"rows":0,"ms":0}];
+
+const NS = "http://www.w3.org/2000/svg";
+const el = (n, a = {}) => { const e = document.createElementNS(NS, n);
+  for (const k in a) e.setAttribute(k, a[k]); return e; };
+
+const B = 128, NB = STAGES.length, NT = 8;
+const THREAD_COLORS = ["#1e88e5","#43a047","#fb8c00","#8e24aa","#00acc1","#c0ca33","#e53935","#6d4c41"];
+
+const stageOf = b => STAGES[b];
+const fmt = x => x.toFixed(2);
+
+/* ---------- 1. block map ---------- */
+const CELL = 21, GAP = 1.5;
+const grid = document.getElementById("grid");
+function drawGrid(b) {
+  grid.innerHTML = "";
+  const total = NB * (CELL + GAP);
+  for (let i = 0; i < NB; i++) {
+    for (let j = 0; j < NB; j++) {
+      const r = el("rect", {
+        x: j * (CELL + GAP), y: i * (CELL + GAP),
+        width: CELL, height: CELL, rx: 2
+      });
+      let fill = "var(--unused)";
+      if (i >= j) {
+        if (i < b)       fill = "var(--done)";
+        else if (i === b && j === b) fill = "var(--s1)";
+        else if (i > b && j === b)   fill = "var(--s2)";
+        else if (i > b && j > b)     fill = "var(--s3)";
+        else                          fill = "var(--unused)";
+      }
+      r.setAttribute("fill", fill);
+      if (i === b || j === b) r.setAttribute("stroke", "#1f2933"), r.setAttribute("stroke-width", "1.2");
+      grid.appendChild(r);
+    }
+  }
+  const t = el("text", { x: 4, y: total + 18, class: "tick" });
+  t.textContent = "each cell = one 128 x 128 block (bottom-left half is the part that exists)";
+  grid.appendChild(t);
+}
+
+/* ---------- 1b. row ownership strip ---------- */
+const strip = document.getElementById("strip");
+function drawStrip(b) {
+  strip.innerHTML = "";
+  const ke = (b + 1) * B, rows = 2000 - ke;
+  if (rows <= 0) { strip.appendChild(el("text", { x: 0, y: 16, class: "tick" })).textContent = "no trailing rows"; return; }
+  const H = 220, w = 90, x0 = 0;
+  const rowH = H / rows;
+  for (let r = 0; r < rows; r++) {
+    const tid = Math.floor(r / 8) % NT;
+    strip.appendChild(el("rect", {
+      x: x0, y: r * rowH, width: w, height: Math.max(rowH, 0.6),
+      fill: THREAD_COLORS[tid]
+    }));
+  }
+  const t = el("text", { x: w + 12, y: 14, class: "tick" });
+  t.textContent = "rows " + ke + "–1999 of the trailing update";
+  strip.appendChild(t);
+  const t2 = el("text", { x: w + 12, y: 32, class: "tick" });
+  t2.textContent = "one colour band = 8 rows (one chunk)";
+  strip.appendChild(t2);
+  const t3 = el("text", { x: w + 12, y: 50, class: "tick" });
+  t3.textContent = "colour = owning thread";
+  strip.appendChild(t3);
+}
+
+function legend() {
+  const box = document.getElementById("threadLegend");
+  box.innerHTML = "";
+  for (let t = 0; t < NT; t++) {
+    const s = document.createElement("span");
+    s.className = "key";
+    s.innerHTML = `<i class="sw" style="background:${THREAD_COLORS[t]}"></i>thread ${t}`;
+    box.appendChild(s);
+  }
+}
+
+/* ---------- 2. gantt ---------- */
+const gantt = document.getElementById("gantt");
+function drawGantt() {
+  const L = 64, R = 24, T = 12, rowH = 17;
+  const maxTotal = Math.max(...STAGES.map(s => s.s1 + s.s2 + s.s3));
+  const W = 1100 - L - R;
+  const scale = W / maxTotal;
+  gantt.innerHTML = "";
+  STAGES.forEach((s, b) => {
+    const y = T + b * rowH;
+    const total = s.s1 + s.s2 + s.s3;
+    const x1 = s.s1 * scale, x2 = s.s2 * scale, x3 = s.s3 * scale;
+    const t = el("text", { x: 0, y: y + 12, class: "tick" });
+    t.textContent = "k=" + b;
+    gantt.appendChild(t);
+    const segs = [
+      ["var(--s1)", x1], ["var(--s2)", x2], ["var(--s3)", x3]
+    ];
+    let x = L;
+    for (const [c, w] of segs) {
+      if (w > 0.5) {
+        gantt.appendChild(el("rect", { x, y: y + 3, width: Math.max(w, 1.2), height: rowH - 7, fill: c, rx: 1.5 }));
+      }
+      x += w;
+    }
+    const lab = el("text", { x: L + total * scale + 8, y: y + 13, class: "tick" });
+    lab.textContent = total.toFixed(1) + " ms";
+    gantt.appendChild(lab);
+  });
+  const axis = el("text", { x: L, y: 12 + STAGES.length * rowH + 16, class: "tick" });
+  axis.textContent = "0".padEnd(4) + "                                                                                  wall time of one block iteration";
+  gantt.appendChild(axis);
+
+  const sum1 = STAGES.reduce((a, s) => a + s.s1, 0);
+  const sum2 = STAGES.reduce((a, s) => a + s.s2, 0);
+  const sum3 = STAGES.reduce((a, s) => a + s.s3, 0);
+  const tot  = sum1 + sum2 + sum3;
+  document.getElementById("ganttNote").textContent =
+    `Across all 16 blocks: stage 1 ${sum1.toFixed(1)} ms (${(100*sum1/tot).toFixed(1)}%), ` +
+    `stage 2 ${sum2.toFixed(1)} ms (${(100*sum2/tot).toFixed(1)}%), ` +
+    `stage 3 ${sum3.toFixed(1)} ms (${(100*sum3/tot).toFixed(1)}%). ` +
+    `Stage 3 is the parallel hot spot; stages 1 and 2 are the serial fraction Amdahl's law refers to.`;
+}
+
+/* ---------- 3. balance ---------- */
+function drawBalance(b) {
+  const rows = THREADS.filter(t => t.b === b);
+  const svg = document.getElementById("balance");
+  const L = 40, T = 10, H = 190, W = 470;
+  svg.innerHTML = "";
+  const max = Math.max(...rows.map(r => r.ms));
+  const bw = W / rows.length;
+  rows.forEach((r, i) => {
+    const h = (r.ms / max) * H;
+    svg.appendChild(el("rect", {
+      x: L + i * bw + 10, y: T + H - h, width: bw - 20, height: h,
+      fill: THREAD_COLORS[r.t], rx: 3
+    }));
+    const t = el("text", { x: L + i * bw + bw / 2, y: T + H - h - 5, "text-anchor": "middle", class: "tick" });
+    t.textContent = r.ms.toFixed(1);
+    svg.appendChild(t);
+    const n = el("text", { x: L + i * bw + bw / 2, y: T + H + 15, "text-anchor": "middle", class: "tick" });
+    n.textContent = "t" + r.t;
+    svg.appendChild(n);
+  });
+  const lab = el("text", { x: 0, y: 14, class: "tick" });
+  lab.textContent = "ms";
+  svg.appendChild(lab);
+
+  const tb = document.getElementById("threadTable");
+  const mean = rows.reduce((a, r) => a + r.ms, 0) / rows.length;
+  const spread = 100 * (Math.max(...rows.map(r => r.ms)) - Math.min(...rows.map(r => r.ms))) / mean;
+  tb.innerHTML = "<tr><th>thread</th><th>rows</th><th>stage-3 ms</th><th>vs mean</th></tr>" +
+    rows.map(r => `<tr><td>t${r.t}</td><td>${r.rows}</td><td>${r.ms.toFixed(2)}</td>
+      <td>${(100*(r.ms-mean)/mean).toFixed(1)}%</td></tr>`).join("");
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = `Fastest to slowest spread: ${spread.toFixed(1)}% of the mean.`;
+  tb.after(note);
+}
+
+/* ---------- wiring ---------- */
+function render(b) {
+  const s = stageOf(b);
+  document.getElementById("blockLabel").textContent = b;
+  document.getElementById("colLabel").textContent = (b*B) + "–" + Math.min((b+1)*B-1, 1999);
+  document.getElementById("s1v").textContent = fmt(s.s1) + " ms";
+  document.getElementById("s2v").textContent = fmt(s.s2) + " ms";
+  document.getElementById("s3v").textContent = fmt(s.s3) + " ms";
+  document.getElementById("sliderLabel").textContent = `block ${b} / ${NB-1}`;
+  document.getElementById("mapNote").textContent =
+    `Block k=${b} owns columns ${b*B}–${Math.min((b+1)*B-1,1999)}. ` +
+    `Stage 1 touches the diagonal block, stage 2 the panel beneath it, ` +
+    `stage 3 the whole trailing submatrix — ${2000-(b+1)*B} rows in this iteration.`;
+  drawGrid(b); drawStrip(b); drawBalance(b);
+}
+
+const slider = document.getElementById("slider");
+slider.addEventListener("input", e => render(+e.target.value));
+
+let timer = null;
+document.getElementById("play").addEventListener("click", e => {
+  if (timer) { clearInterval(timer); timer = null; e.target.textContent = "▶ Play"; return; }
+  e.target.textContent = "❚❚ Pause";
+  timer = setInterval(() => {
+    let v = (+slider.value + 1) % NB;
+    slider.value = v; render(v);
+  }, 900);
+});
+
+legend(); drawGantt(); render(0);
+</script>
+</body>
+</html>
