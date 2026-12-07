@@ -149,8 +149,36 @@ struct Result {
     int    n;
     double best_ms;      // fastest of the repetitions
     double avg_ms;       // average over all repetitions
+    double current_err;  // max|A - L*L^T| / max|A|
     bool   ok;           // false if the matrix was not positive definite
 };
+
+// =============================================================================
+//  [5.1] Verification: reconstruct A = L * L^T and measure the relative error
+// =============================================================================
+static const double REL_TOL = 1e-9;
+
+static double verify_factor(int n, const vector<double>& A, const vector<double>& L)
+{
+    double max_err = 0.0;
+    double a_max   = 0.0;
+
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) {
+            double sum = 0.0;
+            int kmax = (i < j) ? i : j;
+            for (int k = 0; k <= kmax; k++) {
+                sum += L[(size_t)i * n + k] * L[(size_t)j * n + k];
+            }
+            double a   = A[(size_t)i * n + j];
+            double err = fabs(a - sum);
+            if (err > max_err) max_err = err;
+            if (fabs(a) > a_max) a_max = fabs(a);
+        }
+    }
+
+    return (a_max > 0.0) ? (max_err / a_max) : 0.0;
+}
 
 // =============================================================================
 //  [6] Run one matrix size: generate the matrix, then time the repetitions
@@ -161,6 +189,7 @@ static Result run_one(int n, int reps)
     r.n       = n;
     r.best_ms = 0.0;
     r.avg_ms  = 0.0;
+    r.current_err = 0.0;
     r.ok      = true;
 
     // The matrices are allocated inside this function, so they are released
@@ -201,6 +230,7 @@ static Result run_one(int n, int reps)
 
     r.best_ms = t_best * 1000.0;
     r.avg_ms  = (t_sum / (double)reps) * 1000.0;
+    r.current_err = verify_factor(n, A, L);
 
     return r;
 }
@@ -211,11 +241,12 @@ static Result run_one(int n, int reps)
 static void print_table(const Result* r, int count, int base_n)
 {
     const char* sep =
-        "+----------------------+--------------+---------------+---------------+";
+        "+----------------------+--------------+---------------+---------------+-------------+--------+";
 
     printf("\n%s\n", sep);
-    printf("| %-20s | %-12s | %-13s | %-13s |\n",
-           "Reason for Selection", "Matrix Size", "Best Ts (ms)", "Average Ts (ms)");
+    printf("| %-20s | %-12s | %-13s | %-13s | %-11s | %-6s |\n",
+           "Reason for Selection", "Matrix Size", "Best Ts (ms)", "Average Ts (ms)",
+           "Max Error", "Status");
     printf("%s\n", sep);
 
     for (int i = 0; i < count; i++) {
@@ -231,13 +262,15 @@ static void print_table(const Result* r, int count, int base_n)
         else        snprintf(reason, sizeof(reason), "%gx scale up", ratio);
 
         if (!r[i].ok) {
-            printf("| %-20s | %-12s | %13s | %13s |\n",
-                   reason, sizebuf, "FAILED", "FAILED");
+            printf("| %-20s | %-12s | %13s | %13s | %11s | %-6s |\n",
+                   reason, sizebuf, "FAILED", "FAILED", "-", "FAIL");
             continue;
         }
 
-        printf("| %-20s | %-12s | %13.3f | %13.3f |\n",
-               reason, sizebuf, r[i].best_ms, r[i].avg_ms);
+        printf("| %-20s | %-12s | %13.3f | %13.3f | %11.3e | %-6s |\n",
+               reason, sizebuf, r[i].best_ms, r[i].avg_ms,
+               r[i].current_err,
+               (r[i].current_err <= REL_TOL) ? "PASS" : "FAIL");
     }
 
     printf("%s\n", sep);
